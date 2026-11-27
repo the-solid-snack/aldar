@@ -260,13 +260,26 @@ table.inv textarea{resize:vertical; min-height:44px}
 
 /* ------- sauvegarde ------- */
 .savebtn{margin-bottom:4px}
-#savePanel{position:fixed; inset:0; background:rgba(40,28,12,.45); display:flex; align-items:center; justify-content:center; z-index:50}
-#savePanel[hidden]{display:none}
-#savePanel .box{background:var(--card); border:1px solid var(--border2); border-radius:12px; box-shadow:0 10px 40px rgba(0,0,0,.25); padding:18px 20px; width:min(680px, 92vw)}
-#savePanel h3{font-size:14px; font-variant:small-caps; letter-spacing:.12em; color:var(--gold); margin-bottom:8px}
+#savePanel, #lvlPanel{position:fixed; inset:0; background:rgba(40,28,12,.45); display:flex; align-items:center; justify-content:center; z-index:50}
+#savePanel[hidden], #lvlPanel[hidden]{display:none}
+#savePanel .box, #lvlPanel .box{background:var(--card); border:1px solid var(--border2); border-radius:12px; box-shadow:0 10px 40px rgba(0,0,0,.25); padding:18px 20px; width:min(680px, 92vw)}
+#savePanel h3, #lvlPanel h3{font-size:14px; font-variant:small-caps; letter-spacing:.12em; color:var(--gold); margin-bottom:8px}
 #savePanel textarea{width:100%; height:180px; font:12px/1.4 ui-monospace,Consolas,monospace; padding:8px; border:1px solid var(--border2); border-radius:7px; background:#fff; resize:vertical}
-#savePanel .row{display:flex; gap:8px; margin-top:10px; align-items:center}
+#savePanel .row, #lvlPanel .row{display:flex; gap:8px; margin-top:10px; align-items:center}
 #savePanel .msg{font-size:12.5px; color:var(--heal); margin-left:auto}
+
+/* ------- passage de niveau ------- */
+#lvlPanel .box{width:min(560px, 92vw); max-height:92vh; overflow:auto}
+#lvlPanel .row{flex-wrap:wrap}
+#lvlPanel .breakdown{font-size:13.5px; margin-top:0; border-top:none; padding-top:0}
+#lvlPanel .breakdown div{padding:3px 0; border-bottom:1px dashed var(--border); gap:10px}
+#lvlPanel .breakdown div > span:last-child{text-align:right}
+#lvlPanel .breakdown input{width:52px; font-size:13px}
+#lvlPanel .gain{color:var(--heal); font-weight:700}
+#lvlPanel .loss{color:var(--hp); font-weight:700}
+.skleft{font-size:11.5px; font-variant:normal; letter-spacing:0; padding:1px 9px; border-radius:12px; background:var(--healbg); border:1px solid #a8c49b; color:var(--heal); font-weight:700; white-space:nowrap}
+.skleft.over{background:var(--hpbg); border-color:#d8a89e; color:var(--hp)}
+ul.feats li.pick > span:first-child{color:var(--ember2); font-style:italic}
 </style>
 </head>
 <body>
@@ -379,6 +392,7 @@ table.inv textarea{resize:vertical; min-height:44px}
       <div class="card">
         <h2>Compétences
           <span class="sk-tools">
+            <span class="skleft" id="skLeft" hidden></span>
             <input type="search" id="skSearch" placeholder="Filtrer…">
             <label><input type="checkbox" id="skTrained"> formées</label>
             <button class="editbtn" data-edit="skills" title="Modifier les points et bonus">✎</button>
@@ -469,6 +483,20 @@ table.inv textarea{resize:vertical; min-height:44px}
       <span class="msg" id="saveMsg"></span>
       <button class="b" id="saveClose">Fermer</button>
     </div>
+  </div>
+</div>
+
+<!-- ================= PASSAGE DE NIVEAU ================= -->
+<div id="lvlPanel" hidden>
+  <div class="box">
+    <h3 id="lvlTitle"></h3>
+    <div class="breakdown" id="lvlBody"></div>
+    <div class="row">
+      <button class="b heal" id="lvlOk">✔ Valider</button>
+      <button class="b" id="lvlFlip"></button>
+      <button class="b" id="lvlClose" style="margin-left:auto">Annuler</button>
+    </div>
+    <div class="row"><button class="reset-link" id="lvlRaw">Corriger juste le chiffre du niveau, sans rien recalculer</button></div>
   </div>
 </div>
 
@@ -571,6 +599,52 @@ const FEAT_PAGES = {
  "Tir rapide":357,"Vigilance":358,"Vigueur surhumaine":359,"Volonté de fer":360,"Voltigeur":361,
  "Coup assommant":287
 };
+/* Table : le moine — https://regles-donjons-dragons.com/page65.html (moine de taille M), une ligne par niveau :
+   [BBA, bonus de base RÉF = VIG = VOL, déluge de coups, dégâts à mains nues, bonus à la CA, déplacement accéléré (m)].
+   Au passage de niveau, la fiche ajoute l'ÉCART entre deux lignes aux valeurs saisies : les bonus
+   propres au personnage (DV raciaux, objets…) déjà inclus dans le BBA ou les sauvegardes sont conservés. */
+const MONK = [
+ [0, 2,"−2/−2","1D6",0,0],            [1, 3,"−1/−1","1D6",0,0],
+ [2, 3,"+0/+0","1D6",0,3],            [3, 4,"+1/+1","1D8",0,3],
+ [3, 4,"+2/+2","1D8",1,3],            [4, 5,"+3/+3","1D8",1,6],
+ [5, 5,"+4/+4","1D8",1,6],            [6, 6,"+5/+5/+0","1D10",1,6],
+ [6, 6,"+6/+6/+1","1D10",1,9],        [7, 7,"+7/+7/+2","1D10",2,9],
+ [8, 7,"+8/+8/+8/+3","1D10",2,9],     [9, 8,"+9/+9/+9/+4","2D6",2,12],
+ [9, 8,"+9/+9/+9/+4","2D6",2,12],     [10,9,"+10/+10/+10/+5","2D6",2,12],
+ [11,9,"+11/+11/+11/+6/+1","2D6",3,15],[12,10,"+12/+12/+12/+7/+2","2D8",3,15],
+ [12,10,"+12/+12/+12/+7/+2","2D8",3,15],[13,11,"+13/+13/+13/+8/+3","2D8",3,18],
+ [14,11,"+14/+14/+14/+9/+4","2D8",3,18],[15,12,"+15/+15/+15/+10/+5","2D10",4,18]
+];
+const MONK_DV = 8;          // dé de vie du moine
+const AZER_SPEED = 9;       // vitesse de base de la race, avant le déplacement accéléré
+/* échelle des dés à mains nues : les pieds, un cran au-dessus des poings, montent du même nombre de crans */
+const DICE = ["1D2","1D3","1D4","1D6","1D8","1D10","2D6","2D8","2D10","3D8","4D8"];
+/* colonne « Spécial » : [aptitude, note]. Une aptitude citée à plusieurs niveaux (chute ralentie,
+   frappe ki) met à jour la note du don déjà présent au lieu d'en ajouter un second. */
+const MONK_FEATS = {
+ 1:[["Science du combat à mains nues","combat à mains nues"],["Déluge de coups","2 attaques"]],
+ 2:[["Esquive totale","aucun dégât si RÉF réussi"]],
+ 3:[["Sérénité","+2 save c. enchantements"]],
+ 4:[["Frappe Ki","attaques magiques"],["Chute ralentie","6 m (−2D6)"]],
+ 5:[["Pureté physique","Insensible aux maladies non magiques"]],
+ 6:[["Chute ralentie","9 m (−3D6)"]],
+ 7:[["Plénitude physique","se soigne de 2 × niveau PV / jour"]],
+ 8:[["Chute ralentie","12 m (−4D6)"]],
+ 9:[["Esquive extraordinaire","½ dégâts même si RÉF raté"]],
+ 10:[["Chute ralentie","15 m (−5D6)"],["Frappe Ki","attaques magiques et loyales"]],
+ 11:[["Corps de diamant","immunisé contre les poisons"],["Déluge supérieur","+1 attaque au BBA max"]],
+ 12:[["Chute ralentie","18 m (−6D6)"],["Pas chassé","porte dimensionnelle 1 / jour"]],
+ 13:[["Âme de diamant","RM = niveau + 10"]],
+ 14:[["Chute ralentie","21 m (−7D6)"]],
+ 15:[["Paume vibratoire","1 / semaine"]],
+ 16:[["Chute ralentie","24 m (−8D6)"],["Frappe Ki","attaques magiques, loyales et en adamantium"]],
+ 17:[["Éternelle jeunesse","plus de malus dus à l'âge"],["Langues du soleil et de la lune","parle à toute créature vivante"]],
+ 18:[["Chute ralentie","27 m (−9D6)"]],
+ 19:[["Désertion de l'âme","forme éthérée 1 round / niveau / jour"]],
+ 20:[["Chute ralentie","hauteur illimitée"],["Perfection de l'être","Extérieur, RD 10/magie"]]
+};
+/* dons supplémentaires de moine (au choix) ; s'y ajoutent un don tous les 3 niveaux et +1 en carac tous les 4 (page19) */
+const MONK_BONUS = {1:"Coup étourdissant ou Science de la lutte", 2:"Attaques réflexes ou Parade de projectiles", 6:"Science du croc-en-jambe ou Science du désarmement"};
 const FUTURE_SEED = [
  ["Succession d'enchaînements","https://regles-donjons-dragons.com/page350.html"],
  ["Science de l'initiative","https://regles-donjons-dragons.com/page333.html"],
@@ -736,7 +810,15 @@ function fixChar(){
   });
   /* la fiche parlait d’un « niveau 5 de barde » : Aldar est moine, la clé est renommée. */
   if(ch.ca.moine===undefined){ ch.ca.moine = +ch.ca.barde||0; delete ch.ca.barde; store.set("char", ch); }
+  /* arrivés avec le passage de niveau automatique : on part de l'état actuel de la fiche */
+  if(ch.nAtk===undefined)  ch.nAtk = flurryN(ch.level);                       // « Déluge de coups : 2 attaques »
+  if(ch.speed===undefined) ch.speed = AZER_SPEED + monkRow(ch.level)[5];      // 12 m au niveau 5
+  if(ch.skBudget===undefined) ch.skBudget = skillSpent();                     // rien à dépenser au départ
+  if(!ch.lvlLog) ch.lvlLog = {};
 }
+function monkRow(lv){ return MONK[Math.min(MONK.length, Math.max(1, lv|0)) - 1]; }
+function flurryN(lv){ return monkRow(lv)[2].split("/").length; }
+function skillSpent(){ return SKILLS_DEF.reduce((s,[n,c,p0,b0])=> s + (+skillVals(n,p0,b0)[0]||0), 0); }
 fixChar();
 if(!feats){ feats = JSON.parse(JSON.stringify(FEATS_SEED)); store.set("feats2", feats); }
 const featKey = n => (n||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[’']/g,"'");
@@ -813,14 +895,15 @@ function effLabel(eff){
 function renderChips(){
   const rm = ch.rmBase + ch.level;
   $("#chips").innerHTML = `
-    <span class="chip click" id="lvlChip" title="Cliquer pour changer le niveau"><b>Azer</b> (Nain de feu) — niveau <b>${ch.level}</b> ✎</span>
+    <span class="chip click" id="lvlChip" title="Passer un niveau (ou redescendre) : PV, compétences, BBA, sauvegardes, dons… se mettent à jour"><b>Azer</b> (Nain de feu) · moine niveau <b>${ch.level}</b> ⬆</span>
     <span class="chip magic">Résistance à la magie <b>${rm}</b></span>
     <span class="chip fire">Immunité au feu</span>
     <span class="chip cold">Vulnérabilité au froid</span>
-    <span class="chip">Déplacement <b>12 m</b>/round</span>`;
-  $("#lvlChip").addEventListener("click", ()=>{
-    const v = prompt("Niveau ?", ch.level);
-    if(v!==null && +v>0){ ch.level = +v; saveChar(); }
+    <span class="chip click" id="speedChip" title="Modifier la vitesse de déplacement">Déplacement <b>${ch.speed} m</b>/round ✎</span>`;
+  $("#lvlChip").addEventListener("click", ()=>openLvl(ch.level < MONK.length? 1 : -1));
+  $("#speedChip").addEventListener("click", ()=>{
+    const v = prompt("Déplacement (m/round) ?", ch.speed);
+    if(v!==null && v.trim()!=="" && !isNaN(+v.replace(",","."))){ ch.speed = +v.replace(",","."); syncFeatNotes(); saveChar(); }
   });
 }
 
@@ -953,7 +1036,7 @@ function renderAtk(){
       <tr><td title="Attaque = BBA ${ch.bba} + ${ab} ${mod(ab)} + ${ch.atkMisc} (meilleur de FOR/DEX)">Attaque <span style="color:var(--ink3); font-size:11px; font-weight:400; white-space:nowrap">(BBA ${ch.bba} + ${ab} ${mod(ab)} + ${ch.atkMisc})</span></td><td>${d.atk? `<span class="atkbuff">${sign(atkTot)}</span>`:sign(atkTot)}</td></tr>
       <tr><td>Poings <span style="color:var(--ink3)">${esc(ch.diceP)}</span></td><td>${esc(ch.diceP)}${sign(dmgB)}${d.dmg? ` <span class="atkbuff">▲</span>`:""}</td></tr>
       <tr><td>Pieds <span style="color:var(--ink3)">${esc(ch.diceK)}</span></td><td>${esc(ch.diceK)}${sign(dmgB)}${d.dmg? ` <span class="atkbuff">▲</span>`:""}</td></tr>
-      <tr><td>Déluge de coups</td><td style="font-size:13px; font-weight:600">2 attaques</td></tr>
+      <tr><td title="Nombre d'attaques par round (déluge de coups, ${esc(monkRow(ch.level)[2])} sur la table du moine niveau ${ch.level}) — mis à jour au passage de niveau">Attaques / round <span style="color:var(--ink3); font-size:11px; font-weight:400">(déluge)</span></td><td><button class="b tiny" data-natk="-1" title="Une attaque de moins">−</button> ${ch.nAtk} <button class="b tiny" data-natk="1" title="Une attaque de plus">+</button></td></tr>
       <tr><td>Coup assommant</td><td style="font-size:13px; font-weight:600">Vig DD ${stunDD}</td></tr>`
       + (ch.weapons||[]).map(w=>{
         const pw = w.ty==="dist"? 0 : pa; // attaque en puissance : corps à corps uniquement
@@ -968,6 +1051,7 @@ function renderAtk(){
   } else {
     $("#atkTable").innerHTML = `
       <tr><td>BBA</td><td><input type="number" id="atBba" value="${ch.bba}"></td></tr>
+      <tr><td>Attaques / round</td><td><input type="number" id="atNAtk" min="1" value="${ch.nAtk}"></td></tr>
       <tr><td>Attaque : divers (en plus du meilleur de FOR/DEX)</td><td><input type="number" id="atMisc" value="${ch.atkMisc}"></td></tr>
       <tr><td>Dégâts : divers (en plus de DEX)</td><td><input type="number" id="atDmgM" value="${ch.dmgMisc}"></td></tr>
       <tr><td>Dé poings / pieds</td><td><input class="wide" id="atDiceP" value="${esc(ch.diceP)}"> <input class="wide" id="atDiceK" value="${esc(ch.diceK)}"></td></tr>
@@ -986,8 +1070,10 @@ function renderAtk(){
           + `<button class="iconb del" data-wpdel="${i}" title="Supprimer">🗑</button>`
           + `</div></td></tr>`;
       }).join("");
-    ["atBba","atMisc","atDmgM","atDiceP","atDiceK","atCrit"].forEach(id=>document.getElementById(id).addEventListener("change", ()=>{
+    ["atBba","atNAtk","atMisc","atDmgM","atDiceP","atDiceK","atCrit"].forEach(id=>document.getElementById(id).addEventListener("change", ()=>{
       ch.bba = num("atBba",ch.bba);
+      ch.nAtk = Math.max(1, num("atNAtk",ch.nAtk));
+      syncFeatNotes();
       ch.atkMisc = num("atMisc",ch.atkMisc);
       ch.dmgMisc = num("atDmgM",ch.dmgMisc);
       ch.diceP = $("#atDiceP").value.trim()||ch.diceP;
@@ -1009,6 +1095,10 @@ function renderAtk(){
       saveChar();
     }));
   }
+  document.querySelectorAll("[data-natk]").forEach(b=>b.addEventListener("click", ()=>{
+    ch.nAtk = Math.max(1, ch.nAtk + (+b.dataset.natk));
+    syncFeatNotes(); saveChar();
+  }));
   $("#atkAdd").hidden = !E;
 }
 
@@ -1147,10 +1237,22 @@ function renderSkills(){
       : "";
     return `<div class="${cls}"><span class="nm">${n}</span><span class="cr">${c}</span>${edit}<span class="${tcls}">${sign(tot)}</span></div>`;
   }).join("");
-  $("#skHint").textContent = `${shown} compétences — ${spent} points dépensés` +
-    (d.comp? ` · buff compétences ${sign(d.comp)} inclus`:"") + (editing.skills? " · mode édition : points | bonus":"");
+  /* points gagnés aux passages de niveau (ch.skBudget) moins points saisis = reste à dépenser */
+  const left = (ch.skBudget||0) - spent, pill = $("#skLeft");
+  pill.hidden = !left;
+  pill.classList.toggle("over", left<0);
+  pill.textContent = left>0? `${left} point${left>1?"s":""} à dépenser` : `${-left} point${left<-1?"s":""} en trop`;
+  pill.title = "Points gagnés aux passages de niveau, moins les points répartis (colonne « points » en mode ✎)";
+  $("#skHint").innerHTML = `${shown} compétences — ${spent} points dépensés` +
+    (d.comp? ` · buff compétences ${sign(d.comp)} inclus`:"") +
+    (editing.skills? ` · mode édition : points | bonus · reste à dépenser <input class="skpt" type="number" id="skLeftIn" value="${left}" title="Corriger le nombre de points encore à dépenser">`:"");
   if(editing.skills){
-    document.querySelectorAll("input.skpt").forEach(inp=>inp.addEventListener("change", ()=>{
+    $("#skLeftIn").addEventListener("change", ()=>{
+      ch.skBudget = spent + (+$("#skLeftIn").value||0);
+      store.set("char", ch);
+      renderSkills();
+    });
+    document.querySelectorAll("input.skpt[data-sk]").forEach(inp=>inp.addEventListener("change", ()=>{
       const n = inp.dataset.sk, f = +inp.dataset.f;
       const def = SKILLS_DEF.find(s=>s[0]===n);
       const cur = skillVals(n, def[2], def[3]);
@@ -1169,7 +1271,7 @@ function renderFeats(){
   $("#featsAdd").hidden = !E;
   $("#feats").innerHTML = feats.map(([n,note,url],i)=> E
     ? `<li><input class="fn" value="${esc(n)}" data-ft="${i}" data-f="0"><input class="fnote" value="${esc(note)}" data-ft="${i}" data-f="1" placeholder="note"><input class="flink" value="${esc(url)}" data-ft="${i}" data-f="2" placeholder="lien (optionnel)"><button class="iconb del" data-ftdel="${i}">🗑</button></li>`
-    : `<li><span>${url? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(n)}</a>` : esc(n)}</span>${note?`<span class="note">${esc(note)}</span>`:""}</li>`).join("");
+    : `<li${/au choix \(niveau/.test(n)? ' class="pick" title="Don débloqué au passage de niveau : passe en ✎ pour lui donner le nom du don choisi"':""}><span>${url? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(n)}</a>` : esc(n)}</span>${note?`<span class="note">${esc(note)}</span>`:""}</li>`).join("");
   if(E){
     document.querySelectorAll("[data-ft]").forEach(inp=>inp.addEventListener("change", ()=>{
       const f = feats[+inp.dataset.ft];
@@ -1406,6 +1508,147 @@ $("#mapFile").addEventListener("change", ()=>{
   $("#mapFile").value = "";
 });
 
+/* ---------- passage de niveau ---------- */
+const intPermMod = () => modOf(ch.scores.INT + (itemAdj.INT||0));
+const skPerLvl   = () => Math.max(1, 4 + intPermMod());                        // 4 + INT par niveau
+const hpAvg      = () => Math.max(1, Math.ceil((MONK_DV+1)/2) + conPermMod());  // d8 : 5 en moyenne, + CON
+const findFeat   = n => feats.findIndex(f=>featKey(f[0])===featKey(n));
+const shiftDie   = (d,n) => { const i = DICE.indexOf((d||"").toUpperCase().replace(/\s+/g,"")); return (i<0 || !n)? d : DICE[clamp(i+n, 0, DICE.length-1)]; };
+const featLevels = n => Object.keys(MONK_FEATS).map(Number).filter(l=>MONK_FEATS[l].some(f=>featKey(f[0])===featKey(n)));
+/* note de l'aptitude n au niveau lv (dernière valeur de la table jusqu'à lv), null si pas encore acquise */
+function featNoteAt(n, lv){
+  const L = featLevels(n).filter(l=>l<=lv);
+  return L.length? MONK_FEATS[Math.max(...L)].find(f=>featKey(f[0])===featKey(n))[1] : null;
+}
+/* notes de dons qui recopient une valeur de la fiche : suivies tant qu'elles gardent ce format */
+const NOTE_SYNC = [
+  ["Déluge de coups",      /^\d+ attaques?$/,           c=>`${c.nAtk} attaque${c.nAtk>1?"s":""}`],
+  ["Déplacement accéléré", /^\d+([.,]\d+)? m\/round$/,  c=>`${c.speed} m/round`]
+];
+function noteSyncs(vals){
+  const out = [];
+  NOTE_SYNC.forEach(([n,re,fmt])=>{
+    const i = findFeat(n);
+    if(i<0 || !re.test((feats[i][1]||"").trim())) return;
+    const v = fmt(vals);
+    if(v!==feats[i][1]) out.push([n, feats[i][1], v]);
+  });
+  return out;
+}
+function syncFeatNotes(){
+  const u = noteSyncs(ch);
+  u.forEach(([n,,v])=>{ feats[findFeat(n)][1] = v; });
+  if(u.length) renderFeats();
+}
+
+/* ce que change un niveau de plus (dir = 1) ou de moins (dir = −1). En redescendant, on rend
+   exactement ce qui avait été gagné (journal ch.lvlLog), sinon une estimation d'après la table. */
+function lvlPlan(dir){
+  const from = ch.level, to = from + dir, gl = dir>0? to : from;
+  const A = monkRow(from), B = monkRow(to), log = ch.lvlLog[gl] || null;
+  const p = {dir, from, to, gl, log,
+    hp: dir<0 && log? log.hp : hpAvg(),
+    sk: dir<0 && log? log.sk : skPerLvl(),
+    bba: B[0]-A[0], save: B[1]-A[1], ca: B[4]-A[4], speed: B[5]-A[5],
+    nAtk: flurryN(to)-flurryN(from), die: DICE.indexOf(B[3])-DICE.indexOf(A[3]),
+    add:[], upd:[], del:[], todoAdd:[], todoDel:[]};
+  (MONK_FEATS[gl]||[]).forEach(([n,note])=>{
+    const i = findFeat(n), cur = i<0? "" : (feats[i][1]||"");
+    if(dir>0){
+      if(i<0) p.add.push([n,note]);
+      else if(featLevels(n).length>1 && cur!==note) p.upd.push([n,cur,note]);
+    } else if(i>=0){
+      const back = featNoteAt(n, to);
+      if(back===null){ p.del.push([n]); return; }
+      const old = log && log.notes && Object.prototype.hasOwnProperty.call(log.notes, n)? log.notes[n] : back;
+      if(cur!==old) p.upd.push([n,cur,old]);
+    }
+  });
+  const picks = [];
+  if(MONK_BONUS[gl]) picks.push([`Don de moine au choix (niveau ${gl})`, MONK_BONUS[gl]]);
+  if(gl%3===0)       picks.push([`Don au choix (niveau ${gl})`, "voir « Dons à prendre à l'avenir »"]);
+  picks.forEach(x=>{ const has = findFeat(x[0])>=0; if(dir>0 && !has) p.add.push(x); if(dir<0 && has) p.del.push(x); });
+  if(gl%4===0){
+    const t = `+1 point de caractéristique à répartir (niveau ${gl})`, has = todo.split("\n").some(l=>l.trim()===t);
+    if(dir>0 && !has) p.todoAdd.push(t);
+    if(dir<0 && has)  p.todoDel.push(t);
+  }
+  p.upd.push(...noteSyncs({nAtk: Math.max(1, ch.nAtk+p.nAtk), speed: ch.speed+p.speed}));
+  return p;
+}
+
+function applyLvl(p, hpGain){
+  const s = p.dir, notes = {};
+  ch.level = p.to;
+  ch.bba += p.bba; ch.saveClass += p.save; ch.ca.moine += p.ca; ch.speed += p.speed;
+  ch.nAtk = Math.max(1, ch.nAtk + p.nAtk);
+  ch.diceP = shiftDie(ch.diceP, p.die); ch.diceK = shiftDie(ch.diceK, p.die);
+  ch.skBudget = (ch.skBudget||0) + s*p.sk;
+  hp.max = Math.max(1, hp.max + s*hpGain);
+  hp.cur = clamp(hp.cur + s*hpGain, -50, hpTotal());
+  hp.nl  = clamp(hp.nl  + s*hpGain, -50, hpTotal());
+  p.add.forEach(([n,note])=>{ const l = featLink(n); feats.push(l? [n,note,l] : [n,note]); });
+  p.upd.forEach(([n,old,v])=>{ const i = findFeat(n); if(i>=0){ feats[i][1] = v; notes[n] = old; } });
+  p.del.forEach(([n])=>{ const i = findFeat(n); if(i>=0) feats.splice(i,1); });
+  if(p.todoAdd.length || p.todoDel.length){
+    todo = todo.split("\n").filter(l=>l.trim() && !p.todoDel.includes(l.trim())).concat(p.todoAdd).join("\n");
+  }
+  if(s>0) ch.lvlLog[p.gl] = {hp:hpGain, sk:p.sk, notes};
+  else delete ch.lvlLog[p.gl];
+  store.set("char", ch);
+  renderAll();
+}
+
+let lvlP = null;
+function openLvl(dir){
+  lvlP = lvlPlan(dir);
+  renderLvl();
+  $("#lvlPanel").hidden = false;
+}
+function renderLvl(){
+  const p = lvlP, up = p.dir>0, sg = up? "+" : "−";
+  const arrow = (a,b) => `${a} → <b>${b}</b>`;
+  const row = (lb,v) => `<div><span>${lb}</span><span>${v}</span></div>`;
+  const small = t => ` <span style="color:var(--ink3); font-size:12px">${t}</span>`;
+  $("#lvlTitle").textContent = up? `Passer au niveau ${p.to}` : `Redescendre au niveau ${p.to}`;
+  let h = row("Points de vie" + small(up? `d${MONK_DV} + CON ${sign(conPermMod())} · moyenne ${hpAvg()}` : (p.log? "ceux gagnés à ce niveau" : `estimation : moyenne d${MONK_DV} + CON`)),
+    `${sg}<input type="number" id="lvlHp" min="0" value="${p.hp}">` + (up? ` <button class="b tiny" id="lvlRoll" title="Lancer 1D${MONK_DV} + CON">🎲 1D${MONK_DV}</button><span id="lvlRollRes"></span>` : ""));
+  h += row("Points de compétence" + (up? small(`4 + INT ${sign(intPermMod())}`) : ""), `${sg}${p.sk}`);
+  if(p.bba)   h += row("BBA", arrow(sign(ch.bba), sign(ch.bba+p.bba)));
+  if(p.save)  h += row("Sauvegardes RÉF / VIG / VOL", arrow(sign(ch.saveClass), sign(ch.saveClass+p.save)));
+  if(p.nAtk)  h += row("Attaques / round", arrow(ch.nAtk, Math.max(1, ch.nAtk+p.nAtk)));
+  if(p.ca)    h += row("CA : bonus de moine", arrow(sign(ch.ca.moine), sign(ch.ca.moine+p.ca)));
+  if(p.speed) h += row("Déplacement", arrow(ch.speed+" m", (ch.speed+p.speed)+" m"));
+  if(p.die)   h += row("Dégâts à mains nues", `poings ${arrow(esc(ch.diceP), esc(shiftDie(ch.diceP,p.die)))}<br>pieds ${arrow(esc(ch.diceK), esc(shiftDie(ch.diceK,p.die)))}`);
+  p.add.forEach(([n,note])=>{ h += row(`<span class="gain">+ ${esc(n)}</span>`, esc(note)); });
+  p.upd.forEach(([n,a,b])=>{ h += row(esc(n), arrow(esc(a)||"—", esc(b))); });
+  p.del.forEach(([n])=>{ h += row(`<span class="loss">− ${esc(n)}</span>`, "retiré des dons"); });
+  p.todoAdd.forEach(t=>{ h += row(`<span class="gain">+ À ne pas oublier</span>`, esc(t)); });
+  p.todoDel.forEach(t=>{ h += row(`<span class="loss">− À ne pas oublier</span>`, esc(t)); });
+  if(!p.add.length && !p.upd.length && !p.del.length) h += row("Dons et aptitudes", small("rien de nouveau à ce niveau"));
+  $("#lvlBody").innerHTML = h;
+  const canFlip = up? ch.level>1 : ch.level<MONK.length;
+  $("#lvlFlip").hidden = !canFlip;
+  $("#lvlFlip").textContent = up? `▼ Plutôt redescendre au niveau ${ch.level-1}` : `▲ Plutôt monter au niveau ${ch.level+1}`;
+  if(up) $("#lvlRoll").addEventListener("click", ()=>{
+    const d = 1 + Math.floor(Math.random()*MONK_DV);
+    $("#lvlHp").value = Math.max(1, d + conPermMod());
+    $("#lvlRollRes").innerHTML = small(`dé : ${d}`);
+  });
+}
+const closeLvl = () => { $("#lvlPanel").hidden = true; lvlP = null; };
+$("#lvlOk").addEventListener("click", ()=>{
+  const g = Math.max(0, Math.round(+$("#lvlHp").value||0));
+  const p = lvlP; closeLvl(); applyLvl(p, g);
+});
+$("#lvlFlip").addEventListener("click", ()=>openLvl(-lvlP.dir));
+$("#lvlClose").addEventListener("click", closeLvl);
+$("#lvlPanel").addEventListener("click", e=>{ if(e.target.id==="lvlPanel") closeLvl(); });
+$("#lvlRaw").addEventListener("click", ()=>{
+  const v = prompt("Niveau ? (rien n'est recalculé : PV, BBA, dons… restent tels quels)", ch.level);
+  if(v!==null && +v>0){ ch.level = Math.round(+v); closeLvl(); saveChar(); }
+});
+
 /* ---------- sauvegarde export/import ---------- */
 const SAVE_KEYS = ["hp","money","skillov","notes2","inv2","char","feats2","future2","langs2","todo2","maps2","mapshidden","mapnames","buffdefs","buffact","pa","statadj","itemadj","buffseed_abil"];
 function dumpState(){
@@ -1423,6 +1666,7 @@ function reloadAll(){
   statAdj = store.get("statadj",{}); itemAdj = store.get("itemadj",{});
   fixChar(); seedAbilBuffs(); linkFeats();
   noteEditIdx = -1; invEditIdx = -1;
+  $("#lvlPanel").hidden = true; lvlP = null;   // un aperçu de passage de niveau calculé sur l'ancien état ne vaut plus
   renderAll();
 }
 $("#openSave").addEventListener("click", ()=>{
