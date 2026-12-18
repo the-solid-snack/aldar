@@ -865,6 +865,14 @@ const buffAbil = k => buffDefs.reduce((n,b)=> n + (buffAct.includes(b.id)? (+b.e
 const eff = k => ch.scores[k] + (statAdj[k]||0) + (itemAdj[k]||0) + buffAbil(k);
 const modOf = s => Math.floor((s-10)/2); // 8-9 → −1, 6-7 → −2… (un malus compte aussi)
 const mod = k => modOf(eff(k));
+/* part du modificateur due au temporaire (ajustement « temp » ou buff de carac), objets exclus :
+   sert à surligner ce qu'une carac modifiée en combat fait bouger */
+const permMod = k => modOf(ch.scores[k] + (itemAdj[k]||0));
+const tmpMod = k => mod(k) - permMod(k);
+/* attaque « meilleur de FOR/DEX » : un malus de DEX peut la faire passer sur FOR, on compare donc les meilleurs */
+const tmpAtk = ab => (!ab || ab==="best")? Math.max(mod("FOR"),mod("DEX")) - Math.max(permMod("FOR"),permMod("DEX")) : tmpMod(ab);
+/* flèche des dégâts modifiés : ▲ en hausse, ▼ en baisse */
+const dmgArrow = (n, on) => on? ` <span class="atkbuff">${n<0? "▼":"▲"}</span>` : "";
 /* Un point de modificateur de CON vaut 1 PV par niveau, gagné ou perdu.
    - CON permanente (score de base + bonus d’objet) : on corrige directement les PV max.
    - CON temporaire (buffs + ajustements « temp ») : PV temporaires par-dessus les PV max. */
@@ -953,12 +961,13 @@ function caBase(){ return 10 + ch.ca.armor + mod("SAG") + mod("DEX") + ch.ca.rin
 function renderCA(){
   const d = derived();
   const ca = caBase() + d.ca;
-  $("#caVal").innerHTML = ca + (d.ca? ` <span class="delta">(${sign(d.ca)})</span>` : "");
+  const tDex = tmpMod("DEX"), tSag = tmpMod("SAG"), tCa = tDex + tSag;
+  $("#caVal").innerHTML = ca + ((d.ca || tDex || tSag)? ` <span class="delta">(${sign(d.ca + tCa)})</span>` : "");
   const E = editing.ca;
   const inp = (id,v) => E? `<input type="number" id="${id}" value="${v}">` : `<span>${sign(v)}</span>`;
   let brk = `<div><span>Base</span><span>10</span></div>
     <div><span>Armure (nat)</span>${inp("caArmor",ch.ca.armor)}</div>
-    <div><span>SAG &amp; DEX</span><span>+${mod("SAG")+mod("DEX")}</span></div>
+    <div${(tDex||tSag)? ' class="bx"':""}><span>SAG &amp; DEX${(tDex||tSag)? ` (temporaire ${sign(tCa)})`:""}</span><span>${sign(mod("SAG")+mod("DEX"))}</span></div>
     <div><span>Anneau d'armure du Héron</span>${inp("caRing",ch.ca.ring)}</div>
     <div><span>Bonus de moine (niveau ${ch.level})</span>${inp("caMoine",ch.ca.moine)}</div>`;
   if(E || ch.ca.misc) brk += `<div><span>Divers</span>${inp("caMisc",ch.ca.misc)}</div>`;
@@ -1002,10 +1011,12 @@ function renderSaves(){
   const d = derived();
   const vals = {svREF: ch.saveClass+mod("DEX")+d.save, svVIG: ch.saveClass+mod("CON")+d.save, svVOL: ch.saveClass+mod("SAG")+d.save, svINI: mod("DEX")+ch.initMisc+d.init};
   const deltas = {svREF:d.save, svVIG:d.save, svVOL:d.save, svINI:d.init};
+  const abOf = {svREF:"DEX", svVIG:"CON", svVOL:"SAG", svINI:"DEX"};
   Object.keys(vals).forEach(id=>{
-    const el = document.getElementById(id);
+    const el = document.getElementById(id), t = tmpMod(abOf[id]);
     el.querySelector(".vl").textContent = sign(vals[id]);
-    el.classList.toggle("buffed", deltas[id]!==0);
+    el.classList.toggle("buffed", deltas[id]!==0 || t!==0);
+    el.title = [t? `${abOf[id]} temporaire ${sign(t)}`:"", deltas[id]? `buffs ${sign(deltas[id])}`:""].filter(Boolean).join(" · ");
   });
   const E = editing.saves;
   let brk = E
@@ -1036,20 +1047,20 @@ function renderAtk(){
   const stunDD = 10 + mod("SAG") + Math.floor(ch.level/2);
   if(!E){
     $("#atkTable").innerHTML = `
-      <tr><td title="Attaque = BBA ${ch.bba} + ${ab} ${mod(ab)} + ${ch.atkMisc} (meilleur de FOR/DEX)">Attaque <span style="color:var(--ink3); font-size:11px; font-weight:400; white-space:nowrap">(BBA ${ch.bba} + ${ab} ${mod(ab)} + ${ch.atkMisc})</span></td><td>${d.atk? `<span class="atkbuff">${sign(atkTot)}</span>`:sign(atkTot)}</td></tr>
-      <tr><td title="${esc(dmgTip)}">Poings <span style="color:var(--ink3)">${esc(ch.diceP)}</span></td><td>${esc(ch.diceP)}${sign(dmgB)}${d.dmg? ` <span class="atkbuff">▲</span>`:""}</td></tr>
-      <tr><td title="${esc(dmgTip)}">Pieds <span style="color:var(--ink3)">${esc(ch.diceK)}</span></td><td>${esc(ch.diceK)}${sign(dmgB)}${d.dmg? ` <span class="atkbuff">▲</span>`:""}</td></tr>
+      <tr><td title="Attaque = BBA ${ch.bba} + ${ab} ${mod(ab)} + ${ch.atkMisc} (meilleur de FOR/DEX)">Attaque <span style="color:var(--ink3); font-size:11px; font-weight:400; white-space:nowrap">(BBA ${ch.bba} + ${ab} ${mod(ab)} + ${ch.atkMisc})</span></td><td>${(d.atk || tmpAtk("best"))? `<span class="atkbuff">${sign(atkTot)}</span>`:sign(atkTot)}</td></tr>
+      <tr><td title="${esc(dmgTip)}">Poings <span style="color:var(--ink3)">${esc(ch.diceP)}</span></td><td>${esc(ch.diceP)}${sign(dmgB)}${dmgArrow(d.dmg + tmpMod("FOR"), d.dmg || tmpMod("FOR"))}</td></tr>
+      <tr><td title="${esc(dmgTip)}">Pieds <span style="color:var(--ink3)">${esc(ch.diceK)}</span></td><td>${esc(ch.diceK)}${sign(dmgB)}${dmgArrow(d.dmg + tmpMod("FOR"), d.dmg || tmpMod("FOR"))}</td></tr>
       <tr><td title="Nombre d'attaques par round (déluge de coups, ${esc(monkRow(ch.level)[2])} sur la table du moine niveau ${ch.level}) — mis à jour au passage de niveau">Attaques / round <span style="color:var(--ink3); font-size:11px; font-weight:400">(déluge)</span></td><td><button class="b tiny" data-natk="-1" title="Une attaque de moins">−</button> ${ch.nAtk} <button class="b tiny" data-natk="1" title="Une attaque de plus">+</button></td></tr>
       <tr><td>Coup assommant</td><td style="font-size:13px; font-weight:600">Vig DD ${stunDD}</td></tr>`
       + (ch.weapons||[]).map(w=>{
         const pw = w.ty==="dist"? 0 : pa; // attaque en puissance : corps à corps uniquement
         const bAtk = d.atk + pa - pw, bDmg = d.dmg - pa + pw;
         const wab = wpAbil(w), wAtk = ch.bba + mod(wab) + (+w.atk||0) + bAtk;
-        const wDmg = (w.dab? mod(w.dab) : 0) + (+w.dmg||0) + bDmg;
+        const wDmg = (w.dab? mod(w.dab) : 0) + (+w.dmg||0) + bDmg, tDab = w.dab? tmpMod(w.dab) : 0;
         const tip = `Attaque = BBA ${ch.bba} + ${wab} ${mod(wab)} + ${+w.atk||0}${bAtk? ` + buffs ${bAtk}`:""}`
           + ` · Dégâts = ${w.de||"—"} + ${w.dab? `${w.dab} ${mod(w.dab)} + `:""}${+w.dmg||0}${bDmg? ` + buffs ${bDmg}`:""}`;
         return `<tr><td title="${esc(tip)}">${esc(w.n)||"Arme"}${w.crit? ` <span style="color:var(--ink3); font-size:11px; white-space:nowrap">${esc(w.crit)}</span>`:""}</td>`
-          + `<td>${bAtk? `<span class="atkbuff">${sign(wAtk)}</span>`:sign(wAtk)} · ${esc(w.de||"—")}${wDmg? sign(wDmg):""}${bDmg? ` <span class="atkbuff">▲</span>`:""}</td></tr>`;
+          + `<td>${(bAtk || tmpAtk(w.ab))? `<span class="atkbuff">${sign(wAtk)}</span>`:sign(wAtk)} · ${esc(w.de||"—")}${wDmg? sign(wDmg):""}${dmgArrow(bDmg + tDab, bDmg || tDab)}</td></tr>`;
       }).join("");
   } else {
     $("#atkTable").innerHTML = `
@@ -1233,7 +1244,7 @@ function renderSkills(){
     const [p,b] = skillVals(n,p0,b0);
     const tot = mod(c)+p+b+d.comp;
     const cls = ["skill", (p>0||b!==0)?"trained":"", tot===0?"zero":""].join(" ");
-    const tcls = ["tt", d.comp?"buffed":"", tot<0?"neg":""].join(" ");
+    const tcls = ["tt", (d.comp || tmpMod(c))?"buffed":"", tot<0?"neg":""].join(" ");
     const edit = editing.skills
       ? `<input class="skpt" type="number" value="${p}" title="points" data-sk="${esc(n)}" data-f="0">
          <input class="skpt" type="number" value="${b}" title="bonus divers" data-sk="${esc(n)}" data-f="1">`
