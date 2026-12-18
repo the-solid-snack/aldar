@@ -863,7 +863,7 @@ const clamp = (n,a,b) => Math.min(b, Math.max(a,n));
 const esc = s => (s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const buffAbil = k => buffDefs.reduce((n,b)=> n + (buffAct.includes(b.id)? (+b.eff[k]||0) : 0), 0);
 const eff = k => ch.scores[k] + (statAdj[k]||0) + (itemAdj[k]||0) + buffAbil(k);
-const modOf = s => s<10? 0 : Math.floor((s-10)/2);
+const modOf = s => Math.floor((s-10)/2); // 8-9 → −1, 6-7 → −2… (un malus compte aussi)
 const mod = k => modOf(eff(k));
 /* Un point de modificateur de CON vaut 1 PV par niveau, gagné ou perdu.
    - CON permanente (score de base + bonus d’objet) : on corrige directement les PV max.
@@ -1029,13 +1029,16 @@ function renderAtk(){
   $("#critLbl").textContent = ch.crit;
   const ab = atkAbil();
   const atkTot = ch.bba + mod(ab) + ch.atkMisc + d.atk;
-  const dmgB = mod("DEX") + ch.dmgMisc + d.dmg;
+  /* dégâts à mains nues : FOR (le moine l'ajoute en entier à chaque attaque, déluge compris) ;
+     attaque en finesse ne touche que le jet d'attaque, jamais les dégâts */
+  const dmgB = mod("FOR") + ch.dmgMisc + d.dmg;
+  const dmgTip = `Dégâts = dé + FOR ${sign(mod("FOR"))} + divers ${sign(ch.dmgMisc)}${d.dmg? ` + buffs ${sign(d.dmg)}`:""}`;
   const stunDD = 10 + mod("SAG") + Math.floor(ch.level/2);
   if(!E){
     $("#atkTable").innerHTML = `
       <tr><td title="Attaque = BBA ${ch.bba} + ${ab} ${mod(ab)} + ${ch.atkMisc} (meilleur de FOR/DEX)">Attaque <span style="color:var(--ink3); font-size:11px; font-weight:400; white-space:nowrap">(BBA ${ch.bba} + ${ab} ${mod(ab)} + ${ch.atkMisc})</span></td><td>${d.atk? `<span class="atkbuff">${sign(atkTot)}</span>`:sign(atkTot)}</td></tr>
-      <tr><td>Poings <span style="color:var(--ink3)">${esc(ch.diceP)}</span></td><td>${esc(ch.diceP)}${sign(dmgB)}${d.dmg? ` <span class="atkbuff">▲</span>`:""}</td></tr>
-      <tr><td>Pieds <span style="color:var(--ink3)">${esc(ch.diceK)}</span></td><td>${esc(ch.diceK)}${sign(dmgB)}${d.dmg? ` <span class="atkbuff">▲</span>`:""}</td></tr>
+      <tr><td title="${esc(dmgTip)}">Poings <span style="color:var(--ink3)">${esc(ch.diceP)}</span></td><td>${esc(ch.diceP)}${sign(dmgB)}${d.dmg? ` <span class="atkbuff">▲</span>`:""}</td></tr>
+      <tr><td title="${esc(dmgTip)}">Pieds <span style="color:var(--ink3)">${esc(ch.diceK)}</span></td><td>${esc(ch.diceK)}${sign(dmgB)}${d.dmg? ` <span class="atkbuff">▲</span>`:""}</td></tr>
       <tr><td title="Nombre d'attaques par round (déluge de coups, ${esc(monkRow(ch.level)[2])} sur la table du moine niveau ${ch.level}) — mis à jour au passage de niveau">Attaques / round <span style="color:var(--ink3); font-size:11px; font-weight:400">(déluge)</span></td><td><button class="b tiny" data-natk="-1" title="Une attaque de moins">−</button> ${ch.nAtk} <button class="b tiny" data-natk="1" title="Une attaque de plus">+</button></td></tr>
       <tr><td>Coup assommant</td><td style="font-size:13px; font-weight:600">Vig DD ${stunDD}</td></tr>`
       + (ch.weapons||[]).map(w=>{
@@ -1053,7 +1056,7 @@ function renderAtk(){
       <tr><td>BBA</td><td><input type="number" id="atBba" value="${ch.bba}"></td></tr>
       <tr><td>Attaques / round</td><td><input type="number" id="atNAtk" min="1" value="${ch.nAtk}"></td></tr>
       <tr><td>Attaque : divers (en plus du meilleur de FOR/DEX)</td><td><input type="number" id="atMisc" value="${ch.atkMisc}"></td></tr>
-      <tr><td>Dégâts : divers (en plus de DEX)</td><td><input type="number" id="atDmgM" value="${ch.dmgMisc}"></td></tr>
+      <tr><td>Dégâts : divers (en plus de FOR)</td><td><input type="number" id="atDmgM" value="${ch.dmgMisc}"></td></tr>
       <tr><td>Dé poings / pieds</td><td><input class="wide" id="atDiceP" value="${esc(ch.diceP)}"> <input class="wide" id="atDiceK" value="${esc(ch.diceK)}"></td></tr>
       <tr><td>Critique (texte)</td><td><input class="wide" style="width:120px" id="atCrit" value="${esc(ch.crit)}"></td></tr>`
       + (ch.weapons||[]).map((w,i)=>{
